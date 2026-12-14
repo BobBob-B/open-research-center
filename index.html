@@ -51,6 +51,14 @@ dialog::backdrop{background:#07193599}
 #status:empty{display:none}#status.error{background:#962f38}
 @media(max-width:820px){
 #app{display:block}aside{padding:13px;display:block}aside button{width:auto;font-size:13px;padding:6px}aside i,aside footer{display:none}.brand{margin:0 4px 10px}main{padding:16px}header{margin-bottom:14px;padding-bottom:12px}.hero{padding:21px}.hero svg{opacity:.19}.hero section{width:100%}.grid{gap:6px}.grid article{padding:10px}.grid strong{font-size:24px}article{padding:15px}h1{font-size:23px}button{padding:8px 10px}}
+.claim{border-left:3px solid var(--blue);padding:5px 15px;margin:18px 0}
+.claim blockquote{border-radius:9px;background:var(--bg);margin:8px 0;padding:12px;white-space:pre-wrap}
+.task{margin:10px 0;border-bottom:1px solid var(--line);padding:6px 0}
+progress{width:100%;accent-color:var(--blue)}
+dialog{max-height:90vh;overflow:auto}
+.task label{flex:1;min-width:0}
+input[type=checkbox]{width:auto;margin:0 10px 0 0}
+#taskform input{flex:1;width:140px;margin:0}
 </style>
 <div id="app"></div><dialog id="modal"></dialog><div id="status" role="status"></div>
 <input hidden type="file" id="file" accept=".json">
@@ -80,6 +88,12 @@ const template=i=>[
 function validate(a){
  const str=x=>typeof x==='string',opt=(x,n)=>x===undefined||Number.isInteger(x)&&x>=0&&x<n;
  if(!Array.isArray(a)||!a.every(p=>p&&str(p.title)&&p.title.trim()&&str(p.notes)&&str(p.pro??'')&&str(p.con??'')&&opt(p.cat,5)&&opt(p.stage,3)&&Array.isArray(p.sources)&&p.sources.every(s=>s&&str(s.name)&&str(s.quote)&&str(s.url)&&(!s.url||validURL(s.url))&&opt(s.kind,5)&&opt(s.trust,3))))throw Error();
+ for(const p of a){
+  p.tasks??=[];p.claims??=[];
+  if(!Array.isArray(p.tasks)||!p.tasks.every(v=>v&&str(v.text)&&typeof v.done==='boolean')||
+    !Array.isArray(p.claims)||!p.claims.every(v=>v&&str(v.text)&&Array.isArray(v.refs)&&v.refs.length===p.sources.length&&v.refs.every(n=>[0,1,2].includes(n)))||
+    !p.sources.every(x=>['author','year','locator'].every(k=>x[k]===undefined||str(x[k]))))throw Error();
+ }
  return a;
 }
 let all=[],page=0,active=null,query='',filter='',timer,blocked=false;
@@ -108,24 +122,64 @@ function render(){
  document.documentElement.className=dark?'dark':'';
  $('app').innerHTML='<aside><div class="brand"><svg width="34" height="36" viewBox="0 0 36 36" fill="none" stroke="#9acbff" stroke-width="3"><circle cx="15" cy="15" r="11"/><path d="M23 23L33 33M9 15H21M15 9V21"/></svg><div>'+t('开放研究中心','Open Research')+'<small>RESEARCH CENTER</small></div></div>'+
  pages().map((s,i)=>btn('page:'+i,'<i>'+['◫','▤','▥','⇄','⇅'][i]+'</i>'+s,i===page?'on':'')).join('')+
- '<footer>v0.2.0<br>'+notice()+'</footer></aside><main><header><h1>'+pages()[page]+'</h1><nav>'+btn('lang',t('English','中文'))+btn('theme',dark?t('☀ 浅色','☀ Light'):t('☾ 深色','☾ Dark'))+'</nav></header><div id="body"></div><small>'+notice()+'</small></main>';
+ '<footer>v0.3.0<br>'+notice()+'</footer></aside><main><header><h1>'+pages()[page]+'</h1><nav>'+btn('lang',t('English','中文'))+btn('theme',dark?t('☀ 浅色','☀ Light'):t('☾ 深色','☾ Dark'))+'</nav></header><div id="body"></div><small>'+notice()+'</small></main>';
  if(active)return detail();
  if(page===4){
-  $('body').innerHTML='<article><h2>'+t('备份与迁移','Backup and migration')+'</h2><p>'+t('JSON 包含全部项目。恢复将替换当前数据，支持 v0.1.0 备份。请勿公开上传私人备份。','JSON contains all projects. Restore replaces all data and accepts v0.1.0 backups. Keep backups private.')+'</p><nav>'+btn('backup',t('备份全部项目','Back up all'),'primary')+btn('restore',t('从备份恢复','Restore backup'))+'</nav></article>';return;
+  $('body').innerHTML='<article><h2>'+t('备份与迁移','Backup and migration')+'</h2><p>'+t('JSON 包含全部项目。恢复将替换当前数据，支持 v0.1.0 和 v0.2.0 备份。请勿公开上传私人备份。','JSON contains all projects. Restore replaces all data and accepts v0.1.0 and v0.2.0 backups. Keep backups private.')+'</p><nav>'+btn('backup',t('备份全部项目','Back up all'),'primary')+btn('restore',t('从备份恢复','Restore backup'))+'</nav></article>';return;
  }
  let html='';
  if(page===0){
   let art='<svg viewBox="0 0 360 310" fill="none">';
   for(let i=0;i<18;i++)art+='<ellipse cx="188" cy="155" rx="140" ry="66" transform="rotate('+i*8+' 188 155)" stroke="#93cbff" stroke-opacity=".55"/>';
-  html='<div class="hero">'+art+'<circle cx="188" cy="155" r="11" fill="#ffd693"/></svg><section><h2>'+t('从一个问题开始','Start with a question')+'</h2><p>'+t('写下判断，追溯证据，给反方观点留出位置。','Record your ideas, trace evidence and weigh counterarguments.')+'</p>'+add()+'</section></div><div class="grid">'+
+  html='<div class="hero">'+art+'<circle cx="188" cy="155" r="11" fill="#ffd693"/></svg><section><h2>'+t('从一个问题开始','Start with a question')+'</h2><p>'+t('写下判断，追溯证据，给反方观点留出位置。','Record your ideas, trace evidence and weigh counterarguments.')+'</p>'+add()+' '+btn('example',t('打开示例项目','Open example'))+'</section></div><div class="grid">'+
  [all.length,all.filter(p=>p.stage===1).length,all.reduce((n,p)=>n+p.sources.length,0)].map((n,i)=>'<article><small>'+[pages()[1],stages()[1],pages()[2]][i]+'</small><strong>'+n+'</strong></article>').join('')+'</div><h2>'+t('项目索引','Project index')+'</h2>';
  }
  $('body').innerHTML=html+'<nav><input type="search" id="query" aria-label="Search" placeholder="'+t('搜索标题、笔记、观点或资料','Search titles, notes, arguments or sources')+'" value="'+esc(query)+'"><select id="filter" aria-label="Filter"><option value="">'+t('全部状态','All statuses')+'</option>'+options(stages(),filter===''?-1:+filter)+'</select>'+(page===1?add():'')+'</nav><div id="results"></div>';
  $('query').oninput=e=>{query=e.target.value;results()};
  $('filter').onchange=e=>{filter=e.target.value;results()};results();
 }
+const relation=()=>[t('不关联','Unlinked'),t('支持','Supports'),t('质疑','Challenges')];
+const cite=s=>[s.author,s.year,s.name,s.locator].filter(Boolean).join(' · ');
+const countDone=p=>p.tasks.filter(v=>v.done).length;
+function claims(p,editable){
+ return p.claims.map((v,i)=>'<div class="claim"><h3>'+esc(v.text)+'</h3>'+
+ (v.refs.map((r,j)=>r?'<blockquote>'+tag(relation()[r])+' '+tag(trust()[p.sources[j].trust??0])+' ['+(j+1)+'] '+esc(cite(p.sources[j]))+'<br>'+esc(p.sources[j].quote)+'</blockquote>':'').join('')||'<p class="muted">'+t('尚未关联资料','No linked sources')+'</p>')+
+ (editable?'<nav>'+btn('claim:'+i,t('编辑关联','Edit links'))+btn('unclaim:'+i,t('删除论点','Delete claim'),'danger')+'</nav>':'')+'</div>').join('');
+}
+function claimEditor(i){
+ const p=active,v=p.claims[i],m=$('modal');
+ m.innerHTML='<form id="linkform"><h2>'+t('论点与证据','Claims and evidence')+'</h2><label>'+t('论点','Claim')+'<textarea required id="claim"></textarea></label>'+
+ (p.sources.map((s,j)=>'<label>['+(j+1)+'] '+esc(cite(s))+'<select id="ref'+j+'">'+options(relation(),v?.refs[j]??0)+'</select></label>').join('')||'<p>'+t('可先保存论点，添加资料后再编辑关联。','Save the claim, add sources, then edit links.')+'</p>')+'<nav><button class="primary">'+t('保存','Save')+'</button>'+btn('cancel',t('取消','Cancel'))+'</nav></form>';
+ $('claim').value=v?.text||'';
+ $('linkform').onsubmit=e=>{
+  e.preventDefault();const text=$('claim').value.trim();if(!text)return;
+  const data={text,refs:p.sources.map((s,j)=>+$('ref'+j).value)};
+  if(v)p.claims[i]=data;else p.claims.push(data);
+  m.close();save();detail();
+ };
+ m.showModal();
+}
+function board(p){
+ const n=countDone(p);
+ return '<article><div class="row"><h2>'+t('研究任务','Research tasks')+'</h2>'+tag(n+' / '+p.tasks.length)+'</div>'+
+ (p.tasks.length?'<progress aria-label="Progress" value="'+n+'" max="'+p.tasks.length+'"></progress>':'')+
+ p.tasks.map((v,i)=>'<div class="row task"><label><input type="checkbox" data-task="'+i+'" '+(v.done?'checked':'')+'>'+esc(v.text)+'</label>'+btn('untask:'+i,t('移除','Remove'))+'</div>').join('')+
+ '<form class="row" id="taskform"><input id="task" required aria-label="Task" placeholder="'+t('例如，核对原文页码','Check page numbers')+'"><button>'+t('添加任务','Add task')+'</button></form></article>'+
+ '<article><div class="row"><h2>'+t('论点与证据','Claims and evidence')+'</h2><nav>'+btn('source',t('＋ 添加资料','＋ Add source'))+btn('claim',t('＋ 新建论点','＋ Add claim'),'primary')+'</nav></div>'+
+ (claims(p,true)||'<p class="muted">'+t('每条论点可关联多条支持或质疑它的资料。','Link each claim to supporting and challenging sources.')+'</p>')+'</article>';
+}
+function example(){
+ const title=t('示例 · 延长开放时间能增加到访量吗？','Example · Do longer hours increase visits?');
+ const existing=all.find(x=>x.title===title);
+ if(existing){active=existing;render();return}
+ active={title,cat:4,stage:1,notes:t('教学示例，以下资料和数字均为虚构。','Practice only. All data and sources are fictional.'),pro:'',con:'',
+ sources:[{name:t('示例客流表','Sample visitor log'),quote:t('延时后日均到访从 80 升至 100。','Daily visits grew from 80 to 100.'),url:'',locator:t('表 1','Table 1')},{name:t('示例校历','Sample calendar'),quote:t('延时当天也开始了考试周。','Exam week started on the same day.'),url:''}],
+ tasks:[{text:t('核对到访量','Check visits'),done:true},{text:t('比较非考试周','Compare non-exam weeks'),done:false}],
+ claims:[{text:t('延长开放时间导致到访量上升。','Longer hours caused the increase in visits.'),refs:[1,2]}]};
+ all.unshift(active);save();render();
+}
 function card(s,i){
- return '<article><nav>'+tag(types()[s.kind??0])+tag(trust()[s.trust??0])+'</nav><h3>'+esc(s.name)+'</h3>'+
+ return '<article><nav>'+tag(types()[s.kind??0])+tag(trust()[s.trust??0])+'</nav><h3>'+esc(cite(s))+'</h3>'+
  (s.url?'<a rel="noopener noreferrer" target="_blank" href="'+esc(s.url)+'">'+esc(s.url)+'</a>':'')+'<pre>'+esc(s.quote)+'</pre>'+
  (active?'<nav>'+btn('source:'+i,t('编辑','Edit'))+btn('drop:'+i,t('删除','Delete'),'danger')+'</nav>':'')+'</article>';
 }
@@ -134,24 +188,26 @@ function results(){
  let html='';
  for(const p of all){
   if(filter!==''&&(p.stage??0)!==+filter)continue;
-  const sources=p.sources.filter(s=>[s.name,s.url,s.quote].some(match));
-  const title=match(p.title);
+  const sources=p.sources.filter(s=>[cite(s),s.url,s.quote].some(match));
+  const title=match(p.title)||p.claims.some(v=>match(v.text))||(page!==2&&p.tasks.some(v=>match(v.text)));
   if(page===2&&!(title?p.sources:sources).length)continue;
   if(page===3&&!title&&![p.pro,p.con].some(x=>match(x||'')))continue;
   if(!title&&!sources.length&&!ids.some(k=>match(p[k]||'')))continue;
   html+='<article><div class="row">'+projectLink(p)+'<nav>'+tag(cats()[p.cat??0])+tag(stages()[p.stage??0])+'</nav></div>';
   if(page===2)html+=(title?p.sources:sources).map(card).join('');
-  else if(page===3)html+=ids.slice(1).map((k,i)=>'<h3>'+fields()[i+1]+'</h3><pre>'+esc(p[k]||'—')+'</pre>').join('');
-  else html+='<small>'+t('资料','Sources')+' · '+p.sources.length+'</small><p>'+esc(p.notes.slice(0,120))+'</p>';
+  else if(page===3)html+=claims(p,false)+ids.slice(1).map((k,i)=>'<h3>'+fields()[i+1]+'</h3><pre>'+esc(p[k]||'—')+'</pre>').join('');
+  else html+='<small>'+t('资料','Sources')+' · '+p.sources.length+'　'+t('任务','Tasks')+' '+countDone(p)+'/'+p.tasks.length+'</small><p>'+esc(p.notes.slice(0,120))+'</p>';
   html+='</article>';
  }
  $('results').innerHTML=html||'<article>'+t('暂无匹配内容。打开项目即可记录笔记、观点与资料。','No results. Open a project to add notes, arguments and sources.')+'</article>';
 }
 function detail(){
  const p=active;
- $('body').innerHTML='<div class="row">'+btn('back',t('← 返回','← Back'))+'<nav>'+btn('edit',t('项目设置','Settings'))+btn('md',t('导出 Markdown','Export Markdown'))+btn('delete',t('删除项目','Delete project'),'danger')+'</nav></div><article><h2>'+esc(p.title)+'</h2><nav>'+tag(cats()[p.cat??0])+tag(stages()[p.stage??0])+'</nav></article><article>'+
+ $('body').innerHTML='<div class="row">'+btn('back',t('← 返回','← Back'))+'<nav>'+btn('edit',t('项目设置','Settings'))+btn('md',t('导出报告 .md','Export report .md'))+btn('delete',t('删除项目','Delete project'),'danger')+'</nav></div><article><h2>'+esc(p.title)+'</h2><nav>'+tag(cats()[p.cat??0])+tag(stages()[p.stage??0])+'</nav></article>'+board(p)+'<article>'+
  ids.map((k,i)=>'<label>'+fields()[i]+'<textarea id="'+k+'">'+esc(p[k]||'')+'</textarea></label>').join('')+
- '<small>'+t('自动保存。AI 助手尚未接入。','Auto-save enabled. AI assistant is not connected.')+'</small></article><div class="row"><h2>'+pages()[2]+'</h2>'+btn('source',t('＋ 添加资料','＋ Add source'),'primary')+'</div>'+p.sources.map(card).join('');
+ '<small>'+t('自动保存。AI 助手尚未接入。','Auto-save enabled. AI assistant is not connected.')+'</small></article><div class="row"><h2>'+pages()[2]+'</h2>'+btn('source',t('＋ 录入来源','＋ Record source'))+'</div>'+p.sources.map(card).join('');
+ $('taskform').onsubmit=e=>{e.preventDefault();const text=$('task').value.trim();if(text){p.tasks.push({text,done:false});save();detail()}};
+ document.querySelectorAll('[data-task]').forEach(box=>box.onchange=()=>{p.tasks[box.dataset.task].done=box.checked;save();detail()});
  for(const k of ids){
   $(k).value=p[k]||'';
   $(k).oninput=e=>{p[k]=e.target.value;save()};
@@ -163,12 +219,12 @@ function edit(source,index){
  const modal=$('modal');
  modal.innerHTML='<form id="form"><h2>'+ (source?t('资料记录','Source record'):t('研究项目','Research project'))+'</h2><label>'+t('名称','Title')+'<input required id="name" autofocus></label>'+
  (source?select('kind',t('类型','Type'),types(),item?.kind)+select('trust',t('核实状态','Verification'),trust(),item?.trust)+
- '<label>'+t('链接（可选）','URL (optional)')+'<input type="url" id="url"></label><label>'+t('作者、日期、页码与摘录','Author, date, pages and excerpt')+'<textarea id="quote"></textarea></label>':
+ '<label>'+t('作者或机构','Author or institution')+'<input id="author"></label><label>'+t('出版日期','Publication date')+'<input id="year"></label><label>'+t('页码、章节或时间戳','Page, chapter or timestamp')+'<input id="locator"></label><label>'+t('链接（可选）','URL (optional)')+'<input type="url" id="url"></label><label>'+t('原文摘录与备注','Excerpt and notes')+'<textarea id="quote"></textarea></label>':
  select('cat',t('研究分类','Category'),cats(),item?.cat)+select('stage',t('进度','Status'),stages(),item?.stage)+
  (item?'':'<label><input type="checkbox" id="template" style="width:auto"> '+t('使用对应研究模板','Use category template')+'</label>'))+
  '<p class="danger" id="error" role="alert"></p><nav><button class="primary">'+t('保存','Save')+'</button>'+btn('cancel',t('取消','Cancel'))+'</nav></form>';
  $('name').value=(source?item?.name:item?.title)||'';
- if(source){$('url').value=item?.url||'';$('quote').value=item?.quote||''}
+ if(source){for(const k of ['author','year','locator'])$(k).value=item?.[k]||'';$('url').value=item?.url||'';$('quote').value=item?.quote||''}
  $('form').onsubmit=e=>{
   e.preventDefault();
   const name=$('name').value.trim();
@@ -176,14 +232,14 @@ function edit(source,index){
   if(source){
    const url=$('url').value.trim();
    if(url&&!validURL(url))return $('error').textContent=t('请输入 HTTP 或 HTTPS 链接','Use HTTP or HTTPS');
-   const data={name,url,quote:$('quote').value,kind:+$('kind').value,trust:+$('trust').value};
-   if(item)Object.assign(item,data);else active.sources.push(data);
+   const data={name,url,author:$('author').value.trim(),year:$('year').value.trim(),locator:$('locator').value.trim(),quote:$('quote').value,kind:+$('kind').value,trust:+$('trust').value};
+   if(item)Object.assign(item,data);else{active.sources.push(data);active.claims.forEach(v=>v.refs.push(0))}
   }else{
    if(all.some(p=>p!==item&&norm(p.title)===norm(name)))return $('error').textContent=t('已有相同选题','Duplicate title');
    const data={title:name,cat:+$('cat').value,stage:+$('stage').value};
    if(item)Object.assign(item,data);
    else{
-    active={...data,notes:$('template').checked?template(data.cat):'',sources:[],pro:'',con:''};
+    active={...data,notes:$('template').checked?template(data.cat):'',sources:[],claims:[],tasks:[],pro:'',con:''};
     all.unshift(active);query=filter='';
    }
   }
@@ -199,7 +255,9 @@ function download(name,text){
 function markdown(p){
  download(p.title.replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,60)+'.md',
  ['# '+p.title,cats()[p.cat??0]+' · '+stages()[p.stage??0],...ids.flatMap((k,i)=>['## '+fields()[i],p[k]||'']),
- '## '+pages()[2],...p.sources.flatMap((s,i)=>['### '+(i+1)+'. '+s.name,types()[s.kind??0]+' · '+trust()[s.trust??0],s.url,s.quote])].join('\n\n'));
+ '## '+t('论点与证据','Claims and evidence'),...p.claims.flatMap((v,i)=>['### '+(i+1)+'. '+v.text,...v.refs.map((r,j)=>r?'- '+relation()[r]+' ['+(j+1)+'] '+cite(p.sources[j]):'').filter(Boolean)]),
+ '## '+t('研究任务','Research tasks'),...p.tasks.map(v=>'- ['+(v.done?'x':' ')+'] '+v.text),
+ '## '+t('参考文献与摘录','References and excerpts'),...p.sources.flatMap((s,i)=>['### ['+(i+1)+'] '+cite(s),types()[s.kind??0]+' · '+trust()[s.trust??0],s.url,s.quote])].join('\n\n'));
 }
 $('file').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
@@ -221,10 +279,14 @@ document.addEventListener('click',e=>{
   case 'open':active=all[i];break;
   case 'back':active=null;break;
   case 'new':case 'edit':return edit(false);
+  case 'example':return example();
+  case 'claim':return claimEditor(i);
+  case 'unclaim':if(!confirm(t('删除论点？保留原始资料。','Delete claim and keep sources?')))return;active.claims.splice(+i,1);save();return detail();
+  case 'untask':if(!confirm(t('移除此任务？','Remove task?')))return;active.tasks.splice(+i,1);save();return detail();
   case 'source':return edit(true,i);
   case 'cancel':return $('modal').close();
-  case 'drop':if(!confirm(t('删除这条资料？','Delete this source?')))return;
-   active.sources.splice(+i,1);save();break;
+  case 'drop':if(!confirm(t('删除这条资料及其论点关联？','Delete this source and its links?')))return;
+   active.claims.forEach(v=>v.refs.splice(+i,1));active.sources.splice(+i,1);save();break;
   case 'delete':if(!confirm(t('永久删除项目及全部资料？','Permanently delete project and sources?')+' '+active.title))return;
    all=all.filter(p=>p!==active);active=null;save();break;
   case 'backup':return download('research-backup.json',JSON.stringify(all,null,2));
