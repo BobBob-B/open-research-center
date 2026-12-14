@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>开放研究中心 · Open Research Center</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f0;color:#173a36;font:15px/1.65 system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#103e38;color:white;padding:19px 5%;justify-content:space-between}
+header strong{font-size:19px}header span{color:#c3ded3;font-size:13px}
+b{background:#eeb458;color:#173a36;padding:4px 9px;margin-right:10px;border-radius:5px}
+main{display:grid;grid-template-columns:265px minmax(0,1fr);gap:4vw;max-width:1250px;margin:36px auto;padding:0 5%}
+button,input,textarea{font:inherit;color:inherit;border:1px solid #cbd7ce;background:white;padding:9px 13px;border-radius:8px}
+button{cursor:pointer;overflow-wrap:anywhere}button:hover{border-color:#07775d;box-shadow:0 2px 5px #1232}
+.primary,.active{background:#116556;color:white;border-color:transparent}
+input,textarea,aside button{width:100%;margin:5px 0 12px}
+aside button{text-align:left;margin-bottom:3px}
+textarea{resize:vertical;min-height:130px}
+small,#status,aside p{color:#516b64;font-size:13px}
+h1{font: bold 32px/1.4 Georgia,serif;margin:8px 0 20px;overflow-wrap:anywhere}
+h2{font-size:18px;margin:0 0 10px}
+article,form{padding:22px;background:white;border:1px solid #dce3db;border-radius:13px;margin:18px 0}
+article p{white-space:pre-wrap;overflow-wrap:anywhere}
+a{color:#126352;overflow-wrap:anywhere}
+.row{justify-content:space-between}
+.warn{color:#9e4423}
+#status{padding:6px 0}
+dialog{border:none;border-radius:14px;width:min(92%,510px);padding:0;color:inherit}
+dialog form{margin:0}
+dialog::backdrop{background:#103e3866}
+#empty{padding:45px 6%;background:#e1ebe2;border-radius:16px}
+@media(max-width:740px){main{display:block;margin:18px auto}aside{margin-bottom:30px}#list{max-height:180px;overflow:auto}h1{font-size:26px}article{padding:15px}}
+</style>
+<header><strong><b>OR</b>开放研究中心</strong><span>Open Research Center　·　v0.1.0</span></header>
+<main>
+<aside>
+<h2>研究项目</h2>
+<button class="primary" id="add">＋ 新建项目</button>
+<input id="search" type="search" placeholder="搜索项目、笔记或资料" aria-label="搜索">
+<div id="list"></div>
+<p>数据仅保存在当前浏览器。清除数据或移动文件前，请备份全部项目。</p>
+<nav><button id="backup">↓ 备份全部项目</button><button id="load">从备份恢复</button></nav>
+<input type="file" id="file" accept=".json" hidden>
+<div id="status" role="status"></div>
+</aside>
+<section>
+<div id="empty"><small>OPEN RESEARCH CENTER</small><h1>从一个问题开始</h1>
+<p>建立选题，记录你的判断，再为每条关键证据保留出处。</p>
+<button class="primary" id="start">创建第一个研究项目</button></div>
+<div id="work" hidden>
+<div class="row"><small id="count"></small><nav><button id="rename">重命名</button><button id="md">导出 Markdown</button><button id="remove" class="warn">删除项目</button></nav></div>
+<h1 id="title"></h1>
+<article><label for="notes"><strong>研究笔记</strong></label>
+<textarea id="notes" rows="7" placeholder="研究问题、初步结论、反方证据、待核实事项…"></textarea>
+<small>输入后自动保存到本机</small></article>
+<div class="row"><h2>资料与证据</h2><button class="primary" id="source">＋ 添加资料</button></div>
+<div id="cards"></div>
+</div></section>
+</main>
+<dialog id="modal"><form id="editor">
+<h2 id="heading"></h2>
+<label><span id="label"></span><input required maxlength="250" id="name" autofocus></label>
+<div id="extra">
+<label>来源链接（可选）<input id="url" type="url" placeholder="https://…"></label>
+<label>作者、日期、页码与证据摘录<textarea id="quote"></textarea></label>
+</div>
+<p id="hint" class="warn" role="status"></p>
+<nav><button class="primary" type="submit">保存</button><button type="button" id="cancel">取消</button></nav>
+</form></dialog>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const key='orc.v1';
+let projects=[], current, mode, editing, locked=false;
+function report(text,error=false){
+  el('status').textContent=text;
+  el('status').style.color=error?'#a32c11':'';
+}
+function safeLink(url){
+  try{return ['https:','http:'].includes(new URL(url).protocol)}catch{return false}
+}
+function validate(data){
+  const string=x=>typeof x==='string';
+  if(!Array.isArray(data)||!data.every(p=>p&&string(p.title)&&p.title.trim()&&string(p.notes)&&
+    Array.isArray(p.sources)&&p.sources.every(s=>s&&string(s.name)&&string(s.quote)&&string(s.url)&&(!s.url||safeLink(s.url)))))
+    throw Error('备份格式无效');
+  return data;
+}
+try{projects=validate(JSON.parse(localStorage.getItem(key)??'[]'))}
+catch{locked=true;report('无法读取本地数据，已停止写入。请检查浏览器设置。',true)}
+function save(){
+  try{
+    if(locked) throw Error();
+    localStorage.setItem(key,JSON.stringify(projects));
+    report('已保存 · '+new Date().toLocaleTimeString());
+  }catch{report('未能保存！请立即备份全部项目。',true)}
+}
+function node(tag,text,parent){
+  const n=document.createElement(tag);
+  n.textContent=text;
+  parent.append(n);
+  return n;
+}
+function button(text,parent,fn){
+  const b=node('button',text,parent);
+  b.onclick=fn;
+  return b;
+}
+function list(){
+  const root=el('list'), q=el('search').value.trim().toLowerCase();
+  root.replaceChildren();
+  for(const p of projects){
+    if(![p.title,p.notes,...p.sources.flatMap(s=>[s.name,s.url,s.quote])].some(v=>v.toLowerCase().includes(q)))continue;
+    const b=button(p.title,root,()=>show(p));
+    if(p===current)b.className='active';
+  }
+  if(!root.children.length&&q)node('small','没有匹配的项目',root);
+}
+function show(p){
+  current=p;
+  list();
+  el('empty').hidden=!!p;
+  el('work').hidden=!p;
+  if(!p)return;
+  el('title').textContent=p.title;
+  el('notes').value=p.notes;
+  el('count').textContent='研究档案　·　'+p.sources.length+' 条资料';
+  const cards=el('cards');
+  cards.replaceChildren();
+  if(!p.sources.length)node('p','暂无资料。可以添加网页、图书或访谈记录。',cards);
+  for(const s of p.sources){
+    const card=node('article','',cards);
+    node('p',s.name,card).style.fontWeight='bold';
+    if(s.url){
+      const link=node('a',s.url,card);
+      link.href=s.url; link.target='_blank'; link.rel='noopener noreferrer';
+    }
+    node('p',s.quote,card);
+    const nav=node('nav','',card);
+    button('编辑',nav,()=>edit('source',s));
+    button('删除',nav,()=>{
+      if(confirm('删除这条资料？')){
+        p.sources=p.sources.filter(x=>x!==s);save();show(p);
+      }
+    });
+  }
+}
+const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'');
+function duplicate(){
+  const q=normalize(el('name').value);
+  const match=mode==='project'&&q&&projects.find(p=>p!==editing&&normalize(p.title)===q);
+  el('hint').textContent=match?'已有相同选题「'+match.title+'」，请换一个标题。':'';
+  return !!match;
+}
+function edit(type,item){
+  mode=type; editing=item;
+  const source=type==='source';
+  el('editor').reset();
+  el('extra').hidden=!source;
+  el('heading').textContent=source?(item?'编辑资料':'添加资料'):(item?'重命名项目':'新建研究项目');
+  el('label').textContent=source?'资料名称':'选题名称';
+  el('name').value=source?item?.name??'':item?.title??'';
+  el('url').value=source?item?.url??'':'';
+  el('quote').value=source?item?.quote??'':'';
+  duplicate(); el('modal').showModal();
+}
+el('name').oninput=duplicate;
+el('editor').onsubmit=e=>{
+  e.preventDefault();
+  const name=el('name').value.trim(),url=el('url').value.trim();
+  if(!name){el('hint').textContent='请输入名称';return}
+  if(duplicate())return;
+  if(mode==='source'){
+    if(url&&!safeLink(url)){el('hint').textContent='请使用 HTTP 或 HTTPS 链接';return}
+    const data={name,url,quote:el('quote').value};
+    if(editing)Object.assign(editing,data);else current.sources.push(data);
+  }else if(editing)editing.title=name;
+  else{
+    current={title:name,notes:'',sources:[]};
+    projects.unshift(current);
+    el('search').value='';
+  }
+  el('modal').close();save();show(current);
+};
+el('cancel').onclick=()=>el('modal').close();
+el('start').onclick=el('add').onclick=()=>edit('project');
+el('rename').onclick=()=>edit('project',current);
+el('source').onclick=()=>edit('source');
+el('search').oninput=list;
+el('notes').oninput=e=>{current.notes=e.target.value;save()};
+el('remove').onclick=()=>{
+  if(confirm('永久删除「'+current.title+'」及其全部笔记和资料？')){
+    projects=projects.filter(p=>p!==current);save();show(projects[0]);
+  }
+};
+function download(name,text){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+el('md').onclick=()=>{
+  const p=current;
+  download(p.title.replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,60)+'.md',
+    ['# '+p.title,'## 研究笔记',p.notes,'## 资料与证据',
+    ...p.sources.flatMap((s,i)=>['### '+(i+1)+'. '+s.name,s.url,s.quote])].join('\n\n'));
+};
+el('backup').onclick=()=>download('research-backup.json',JSON.stringify(projects,null,2));
+el('load').onclick=()=>el('file').click();
+el('file').onchange=async e=>{
+  const file=e.target.files[0]; if(!file)return;
+  e.target.value='';
+  try{
+    const data=validate(JSON.parse(await file.text()));
+    if(confirm('用备份中的 '+data.length+' 个项目替换当前全部项目？请先备份现有数据。')){
+      projects=data;el('search').value='';save();show(projects[0]);
+    }
+  }catch{report('无法读取此备份，原数据未更改。',true)}
+};
+show(projects[0]);
+</script>
+</html>
